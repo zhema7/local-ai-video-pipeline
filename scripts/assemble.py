@@ -86,12 +86,20 @@ def main():
     tmp.mkdir(exist_ok=True)
 
     # ---------- 视频：trim + concat + 统一画幅 + 调色 ----------
+    # 优先读 clips_lip/（对口型后的），没有则回退 clips/
+    clips_dir_lip = proj / "clips_lip"
+    clips_dir_raw = proj / "clips"
+
+    def resolve_clip(shot_id):
+        lip = clips_dir_lip / f"{shot_id}.mp4"
+        return lip if lip.exists() else clips_dir_raw / f"{shot_id}.mp4"
+
     inputs, chain, labels = [], [], []
     total = 0.0
     for i, shot in enumerate(cfg["shots"]):
-        clip = proj / "clips" / f"{shot['id']}.mp4"
+        clip = resolve_clip(shot["id"])
         if not clip.exists():
-            raise SystemExit(f"缺少分镜: {clip}")
+            raise SystemExit(f"缺少分镜: {shot['id']} (尝试 {clips_dir_lip}/{clips_dir_raw})")
         actual = duration(clip, ffprobe)
         use = min(float(shot["seconds"]), actual)
         if actual + 0.05 < float(shot["seconds"]):

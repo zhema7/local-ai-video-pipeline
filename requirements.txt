@@ -1,7 +1,12 @@
-# TTS 与合成阶段依赖（轻量，任意 Python 3.10+）
+# TTS, synthesis, and lip-sync helper dependencies (lightweight, any Python 3.10+)
 edge-tts>=6.1.0
+PyYAML>=6.0
 
-# ① 定妆/场景阶段（装在 ComfyUI venv，不属于本 requirements）
+# MuseTalk (lip-sync) lives in its OWN venv at E:\AI\MuseTalk\venv —
+# do NOT install torch/mmcv/mmdet/mmpose here; they conflict with
+# the video engine and ComfyUI CUDA versions. See docs/environment.md.
+
+# Stage ① (assets) — installed in ComfyUI venv, NOT here:
 # diffusers>=0.31
 # torch>=2.9
 # transformers

@@ -1,10 +1,15 @@
-# 产物与缓存
+# Build artifacts
 output/
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 envs/
+
+# MuseTalk runtime
+_musetalk_inference.yaml
+*.pkl
+results/
 
 # 本机配置（保留 example）
 config/project.json
