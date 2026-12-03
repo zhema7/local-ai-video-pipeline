@@ -75,33 +75,41 @@ def run_checked(cmd, cwd=None):
 
 
 def prepare_clip_audio(ffmpeg, cuts, shot_start, shot_duration, out_wav, total_dur):
-    """按分镜时间窗口，把旁白音频对齐拼接成一段驱动 wav（= 分镜时长）。
+    """Build a per-shot driver wav by extracting + aligning narration segments.
 
-    逻辑:
-      - 遍历所有 cuts，截取落入 [shot_start, shot_start + shot_duration) 的部分
-      - 每条旁白按 delay_ms 对齐到时间轴，trim 到分镜窗口内
-      - 全部 amix 混合，apad 补到 shot_duration
-      - 如果窗口内没有任何旁白，输出静音 wav
+    Output is exactly `shot_duration` seconds, mono 16kHz. The output
+    time axis starts at 0 = shot_start on the global timeline.
+
+    For each cut that overlaps the shot window [shot_start, shot_start+shot_duration):
+      1. Determine overlap (clip cut into window).
+      2. Place clipped audio at (cut_start - shot_start) on output axis.
+      3. Mix all overlapping cuts + pad with silence to shot_duration.
+
+    No overlap at all -> emit pure silence wav.
     """
-    # 构建 ffmpeg 输入列表：每条旁白一条 -i
-    inputs = []
+    inputs = []  # list of dicts with {path, win_offset, win_dur, delay_ms}
     for cut in cuts:
         cut_start = cut["delay_ms"] / 1000.0
         cut_end = cut_start + cut["duration"]
-        # 判断是否和分镜窗口有重叠
         if cut_end <= shot_start or cut_start >= shot_start + shot_duration:
             continue
+        # How far into this cut should we start reading?
+        win_offset = max(0.0, shot_start - cut_start)
+        # How long is the overlapping segment?
+        win_dur = min(
+            cut["duration"] - win_offset,
+            shot_start + shot_duration - cut_start,
+        )
+        # Where on the OUTPUT time axis does this segment begin?
+        delay_ms = max(0.0, cut_start - shot_start) * 1000.0
         inputs.append({
             "path": cut["file"],
-            "win_offset": max(0.0, shot_start - cut_start),  # 在该旁白内部从哪开始取
-            "win_dur": min(
-                cut["duration"] - max(0.0, shot_start - cut_start),
-                shot_duration - max(0.0, shot_start - cut_start),
-            ),
+            "win_offset": win_offset,
+            "win_dur": win_dur,
+            "delay_ms": delay_ms,
         })
 
     if not inputs:
-        # 全静音
         run_checked([
             ffmpeg, "-y",
             "-f", "lavfi", "-t", f"{shot_duration:.3f}",
@@ -111,16 +119,15 @@ def prepare_clip_audio(ffmpeg, cuts, shot_start, shot_duration, out_wav, total_d
         ])
         return
 
-    # 构建 filter_complex
     filter_parts = []
     mix_labels = []
     for i, inp in enumerate(inputs):
+        d = inp["delay_ms"]
         filter_parts.append(
             f"[{i}:a]atrim=start={inp['win_offset']:.3f}:duration={inp['win_dur']:.3f},"
             f"asetpts=PTS-STARTPTS,"
             f"aresample=16000,aformat=channel_layouts=mono,"
-            f"adelay={max(0, shot_start - (cut['delay_ms']/1000.0 - inp['win_offset'])):.3f}|"
-            f"{max(0, shot_start - (cut['delay_ms']/1000.0 - inp['win_offset'])):.3f}"
+            f"adelay={d:.3f}|{d:.3f}"
             f"[a{i}]"
         )
         mix_labels.append(f"[a{i}]")
