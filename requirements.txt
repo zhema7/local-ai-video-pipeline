@@ -1,2 +1,9 @@
+# TTS 与合成阶段依赖（轻量，任意 Python 3.10+）
 edge-tts>=6.1.0
-Pillow>=10.0.0
+
+# ① 定妆/场景阶段（装在 ComfyUI venv，不属于本 requirements）
+# diffusers>=0.31
+# torch>=2.9
+# transformers
+# accelerate
+# safetensors

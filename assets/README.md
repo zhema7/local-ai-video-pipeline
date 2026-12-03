@@ -1,20 +1,24 @@
 # 素材目录
 
-本目录下的视频/音频文件不入库（见 `.gitignore`）。请按以下结构放置：
+素材不入库（见 `.gitignore`）。每个项目目录结构：
 
 ```text
-assets/
-├── clips/
-│   ├── real/      真人分镜   s01.mp4 … s09.mp4
-│   └── anime/     动漫分镜   s01.mp4 … s09.mp4
-└── bgm.wav        背景音乐
+output/<project>/
+├── assets/                ① 定妆图 / 场景母版（gen_assets.py 产出）
+│   ├── hero.png
+│   └── scene_arena.png
+├── media/                 gen_clips.py 生成的 ref2va 输入清单
+├── prompt/                gen_clips.py 读取的分镜提示词（可选）
+├── clips/                 ② 分镜视频 s01.mp4 … sNN.mp4
+├── audio/
+│   ├── narr/              ④ 旁白 wav + cuts.json
+│   └── mix.wav
+├── subtitles/             ⑤ 字幕
+└── final/                 成片
 ```
 
-要求：
+参考图要求：
 
-- 分镜单段时长 ≥ 12 秒（构建时会循环播放补齐段长）。
-- 分辨率建议 1080P 或更高，横竖均可（构建时会裁切）。
-- 编码 H.264，帧率不限。
-- 文件名与 `content/explainer.json` 中每段的 `clip` 字段对应。
-
-B-roll 可以用任意方式生成（实拍、MiniMax H3、SDXL + 视频模型等），本仓库只负责组装。
+- 建议 832×1216 或 1216×832，人物半身/全身清晰。
+- 同一角色的参考图在所有分镜中保持一致，这是角色一致性的唯一来源。
+- 分镜 `refs` 路径相对于项目目录，例如 `assets/hero.png`。

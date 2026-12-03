@@ -1,196 +1,145 @@
 # local-ai-video-pipeline
 
-把「旁白文案 + B-roll 分镜 + 幻灯片配置」编译成一条 1080P 16:9 解说成片。
+本地短视频生成工作流与优化方案：**SDXL 定妆/场景 → MiniMax H3 图生视频 → 质检 → 配音 → 合成**，全链路离线（配音可选云端 Edge TTS），10GB 显存可跑。
 
-旁白用 **Edge TTS**（微软云端，中文咬字清晰、免费），画面用 ffmpeg 合成，字幕自动烧录。整体只需要 Python + ffmpeg，不依赖 GPU。
+实测环境 i7-12700K / RTX 3080 10GB / 32GB RAM / Windows 11：
+
+| 指标 | 实测 |
+|---|---|
+| 单镜生成（8~11 秒素材） | 6.5 ~ 12.7 分钟 |
+| 90 秒竖屏成片 | 约 85 分钟 GPU 时间 |
+| 平均吞吐 | 约 56 秒产出 1 秒视频 |
+| 峰值显存 | 10GB 够用 |
+| 峰值内存 | 19~20 GB / 32 GB |
+| 模型占盘 | 约 40 GB |
+| 成片规格 | 1080×1920 / 24fps / H.264 + AAC |
+
+> 不是「一句话生成电影」：单镜上限 11~12 秒，长片靠剪辑拼接；没有口型同步；角色一致性靠参考图 + 固定外观描述维持。
+
+## 工作流
 
 ```text
-content/explainer.json ──► Edge TTS ──► n01.wav … n10.wav + cuts.json
-                                        │
-B-roll 分镜（真人 / 动漫）───────────────┤
-                                        ▼
-                              build_video.py
-       PIL 渲染卡片 ──► ffmpeg 分段合成 ──► concat ──► 混音 ──► 字幕烧录
-                                        │
-                                        ▼
-                          output/final/explainer_16x9_final.mp4
+① 定妆/场景        SDXL 系（RealVisXL / SDXL Base / Animagine）
+      │             参考图 + 固定外观描述，锁定角色一致性
+      ▼
+② 分镜脚本         config/project.json：秒数 / seed / 参考图 / prompt
+      │
+      ▼
+③ 图生视频         MiniMax H3 ref2va，768×1344@24，DMD 蒸馏
+      │             两段式采样：8 步构图 → latent 上采样 → 3 步补细节
+      ▼
+④ 质检            黑帧 / 冻结 / 时长 / 分辨率（ffmpeg，CPU）
+      │
+      ▼
+⑤ 配音 + 合成     Edge TTS 或 CosyVoice3 → 逐句对齐 → concat → 调色 → 混音 → 字幕
+      ▼
+   1080×1920 成片
 ```
 
-## 这不是什么
+视频链路与音频链路解耦：视频只吃分镜秒数，音频只吃 `cuts.json`，换配音不用重跑画面。
 
-- 不是「一句话生成电影」。本仓库负责**成片组装**：旁白、分镜、字幕、混音。
-- 不生成 B-roll 视频。分镜需要预先准备好（可用 MiniMax H3 / SDXL 等本地管线生成，见 [docs/deploy.md](docs/deploy.md)）。
-- 没有口型同步。旁白与画面不做 lip-sync。
+## 仓库结构
 
-## 成片规格（实测）
-
-| 项目 | 值 |
-|---|---|
-| 分辨率 / 帧率 | 1920×1080 / 24fps |
-| 编码 | H.264 (CRF 19) + AAC 192k 48kHz 立体声 |
-| 时长 | 约 1 分 50 秒（10 段旁白） |
-| 响度 | 约 −17 LUFS / −4 dBTP |
-| 合成耗时 | 约 1 分钟（不含旁白生成） |
-| GPU | 不需要 |
+```text
+├── config/project.example.json   分镜与旁白配置示例
+├── scripts/
+│   ├── gen_assets.py             ① SDXL 定妆/场景（diffusers）
+│   ├── gen_clips.py              ② MiniMax H3 图生视频（freevideo CLI）
+│   ├── qa_clips.py               ③ 黑帧/冻结/时长质检
+│   ├── tts.py                    ④ Edge TTS 旁白 + cuts.json
+│   ├── assemble.py               ⑤ 拼接/调色/混音/字幕
+│   └── run_all.ps1               Windows 串联执行
+├── docs/
+│   ├── workflow.md               五阶段完整流程与参数
+│   ├── optimization.md           优化方案（重点）
+│   ├── environment.md            四套 Python 环境隔离
+│   ├── performance.md            实测数据与预算
+│   └── troubleshooting.md        报错对照表
+└── assets/README.md              素材目录规范
+```
 
 ## 快速开始
 
 ### 1. 环境
 
-```bash
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
+按 [docs/environment.md](docs/environment.md) 准备四套隔离环境（不要合并）：
 
+| 环境 | 用途 |
+|---|---|
+| unified | 视频引擎（CUDA 13） |
+| ComfyUI venv | SDXL 生图（CUDA 12.6） |
+| facesim | 人脸一致性质检（CPU） |
+| 任意 Python 3.10+ | TTS 与合成（只需 ffmpeg） |
+
+```bash
 pip install -r requirements.txt
 ```
 
-还需要系统里能调用 `ffmpeg`（建议 full build）：
+### 2. 配置
 
-```bash
-# Windows
-winget install Gyan.FFmpeg
-# macOS
-brew install ffmpeg
-# Ubuntu
-sudo apt install ffmpeg
-```
+复制 [config/project.example.json](config/project.example.json)，按分镜填写 `seconds / seed / refs / prompt`，并把参考图放进 `assets/ref/`。
 
-### 2. 准备素材
-
-```text
-assets/
-├── clips/
-│   ├── real/     s01.mp4 … s09.mp4    真人分镜
-│   └── anime/    s01.mp4 … s09.mp4    动漫分镜
-└── bgm.wav                            背景音乐
-```
-
-分镜建议 1080P 竖版或横版，单段 ≥ 12 秒（会被循环播放覆盖到段长）。
-
-### 3. 配置文案
-
-编辑 [content/explainer.json](content/explainer.json)：
-
-```json
-{
-  "video": { "width": 1920, "height": 1080, "fps": 24, "tail": 4.2 },
-  "narration": { "voice": "zh-CN-YunxiNeural", "rate": "+5%", "pitch": "+0Hz" },
-  "lines": [
-    {
-      "id": "n01",
-      "start": 0.6,
-      "text": "不用云端，不开会员，一张十G显存的老显卡，在本机跑出一分钟高清成片。",
-      "slide": {
-        "kind": "hook",
-        "kicker": "本地 · 离线 · 零 API",
-        "title": "10G 显卡\n跑出 1080P 成片",
-        "sub": "不用云端，不开会员",
-        "clip": "s01",
-        "clip_kind": "real"
-      }
-    }
-  ]
-}
-```
-
-`kind` 支持两种：
-
-| kind | 版式 |
-|---|---|
-| `hook` | 全屏 B-roll + 左侧压暗 + 大标题 |
-| `card` | 左侧文字卡片 + 右侧 B-roll 竖条 |
-
-### 4. 一键构建
+### 3. 执行
 
 ```powershell
-# Windows
-powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 `
-  -ClipsReal assets\clips\real `
-  -ClipsAnime assets\clips\anime `
-  -Bgm assets\bgm.wav
+# ① 定妆 + 场景（ComfyUI venv）
+python scripts/gen_assets.py --config config/project.json --checkpoint-dir models/checkpoints
+
+# ② 分镜视频（视频引擎环境）
+python scripts/gen_clips.py --config config/project.json `
+  --freevideo "C:\FreeVideo\app\envs\unified\Scripts\freevideo.exe"
+
+# ③ 质检
+python scripts/qa_clips.py --config config/project.json
+
+# ④ 旁白
+python scripts/tts.py --config config/project.json
+
+# ⑤ 合成
+python scripts/assemble.py --config config/project.json
 ```
 
-```bash
-# macOS / Linux
-python scripts/gen_narration.py --project output
-python scripts/build_video.py --project output \
-  --clips-real assets/clips/real \
-  --clips-anime assets/clips/anime \
-  --bgm assets/bgm.wav
+或一键：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1 `
+  -Config config\project.json `
+  -FreeVideo "C:\FreeVideo\app\envs\unified\Scripts\freevideo.exe"
 ```
 
-产物：
+产物默认在 `output/<project>/`：`assets/ clips/ audio/ final/`。
 
-```text
-output/
-├── audio/narr/n01.wav … n10.wav + cuts.json
-├── audio/mix.wav
-├── slides/*.png
-├── segments/seg01.mp4 … seg10.mp4
-├── subtitles/explainer.srt
-└── final/explainer_16x9_final.mp4
-```
+## 优化方案（摘要）
 
-## 换音色
+完整原理、测法与数据见 [docs/optimization.md](docs/optimization.md)。
 
-```bash
-python scripts/gen_narration.py --voice zh-CN-YunjianNeural --rate "+8%"
-```
-
-查看全部中文语音：
-
-```bash
-edge-tts --list-voices | findstr zh-
-```
-
-常用：`zh-CN-YunxiNeural`（云希）/ `zh-CN-YunjianNeural`（云健）/ `zh-CN-YunxiaNeural`（云夏）/ `zh-CN-YunyangNeural`（云扬）
-
-## 参数说明
-
-`build_video.py` 主要参数：
-
-| 参数 | 默认值 | 说明 |
+| # | 优化 | 效果 |
 |---|---|---|
-| `--project` | `output` | 产物目录 |
-| `--content` | `content/explainer.json` | 文案与幻灯片配置 |
-| `--clips-real` | `assets/clips/real` | 真人分镜目录 |
-| `--clips-anime` | `assets/clips/anime` | 动漫分镜目录 |
-| `--bgm` | 无 | 背景音乐，缺省则不加 BGM |
-| `--ffmpeg` | `FFMPEG` 环境变量 / PATH | ffmpeg 可执行文件 |
-| `--width` / `--height` | 1920 / 1080 | 输出分辨率 |
-| `--fps` | 24 | 输出帧率 |
-| `--font-bold` / `--font-regular` | 自动探测系统中文字体 | 卡片字体 |
-| `--sub-font` | `Microsoft YaHei` | 字幕字体名 |
+| 1 | 两段式采样：低分辨率 8 步构图 → latent 上采样 → 高分辨率 3 步补细节 | 同画质省约 **60%** 时间 |
+| 2 | 单镜控制在 **264 帧**以内，避免触发 `low_memory_mode` | 避免 **−35%** 速度 |
+| 3 | 动作幅度写进提示词动词，而非找参数 | 幅度 **+36%** |
+| 4 | 四套 Python 环境隔离，不合并依赖 | 消除 CUDA / ABI 崩溃 |
+| 5 | 旁白单独 loudnorm、BGM 固定衰减，不用侧链/整体 loudnorm | 旁白不再被 BGM 盖住 |
+| 6 | 音画总长对齐整帧 + 音频 `apad` 补齐 | 消除音画不同步 |
 
-## 混音策略
+## 能力边界
 
-这是踩坑后的结论，**不要改成侧链压缩或整体 loudnorm**：
+- 单镜 11~12 秒上限，超过靠剪辑拼接。
+- 没有 lip-sync，旁白与口型不对齐。
+- 复杂手部动作、快速多人交互容易崩。
+- 角色一致性是「参考图 + 固定描述」级别，不是训练级锁定。
 
-```text
-旁白 → highpass 80Hz → loudnorm I=-12 LUFS → 按 start 时间 adelay
-BGM  → volume=-14dB → 首尾淡入淡出
-两者 → amix normalize=0（旁白主导）→ apad → alimiter 0.85
-```
+## 文档
 
-- 侧链压缩会让旁白停顿处的 BGM 回弹反超旁白，实测听不清。
-- 整体 loudnorm 会把 BGM 空档能量拉起来，同样盖住旁白。
-- 固定衰减 + 旁白单独增益，实测旁白比 BGM 高约 10 dB，稳定清晰。
+| 文档 | 内容 |
+|---|---|
+| [docs/workflow.md](docs/workflow.md) | 五阶段流程、配置字段、每步命令 |
+| [docs/optimization.md](docs/optimization.md) | 采样 / 帧数 / 动作 / 环境 / 音频优化 |
+| [docs/environment.md](docs/environment.md) | 四套环境与冲突原因 |
+| [docs/performance.md](docs/performance.md) | 实测耗时、显存、带宽 |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | 15 条报错对照 |
 
-详见 [docs/troubleshooting.md](docs/troubleshooting.md)。
+## 许可
 
-## 完整本地生成（可选）
-
-本仓库只做成片组装。如果你想把 B-roll 也用本地模型生成（MiniMax H3 + SDXL + 四套隔离 Python 环境），见 [docs/deploy.md](docs/deploy.md)。
-
-## 依赖许可
-
-- `edge-tts` 调用微软 Edge 朗读服务，使用前请确认符合其服务条款。
-- `ffmpeg` 为 LGPL/GPL，取决于构建时的编译选项。
-- 分镜素材与模型权重各自遵循其原始许可证。
-
-## License
-
-[MIT](LICENSE)
+- 代码：[MIT](LICENSE)
+- 模型与素材：各自遵循原始许可证。SDXL 系多为 CreativeML OpenRAIL++-M；Animagine 为 Fair AI Public License 1.0-SD；**insightface 官方预训练模型仅限非商业研究**；Edge TTS 调用微软服务，商用前请核对服务条款。

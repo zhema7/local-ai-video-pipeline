@@ -4,6 +4,10 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+envs/
+
+# 本机配置（保留 example）
+config/project.json
 
 # 媒体文件（体积大，不入库）
 *.mp4
@@ -14,8 +18,12 @@ venv/
 *.ass
 
 # 素材目录（自行准备）
+assets/ref/
 assets/clips/
 assets/*.wav
+
+# 模型权重
+models/
 
 # 系统
 .DS_Store

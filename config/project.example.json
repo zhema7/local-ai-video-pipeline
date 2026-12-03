@@ -1,0 +1,77 @@
+{
+  "project": "demo_90s",
+  "video": {
+    "width": 768,
+    "height": 1344,
+    "fps": 24
+  },
+  "final": {
+    "width": 1080,
+    "height": 1920,
+    "crf": 16,
+    "preset": "slow"
+  },
+  "assets": [
+    {
+      "name": "hero.png",
+      "checkpoint": "RealVisXL_V4.0.safetensors",
+      "prompt": "photorealistic portrait of a handsome young Chinese man, 28 years old, cold sharp piercing eyes, black hair tied in a traditional topknot, defined jawline, wearing dark grey ancient Chinese cultivator robes, studio lighting, dramatic rim light, 85mm lens, ultra realistic skin texture, cinematic color grade",
+      "negative": "cartoon, anime, painting, deformed, extra fingers, text, watermark, blurry, low quality",
+      "width": 832,
+      "height": 1216,
+      "steps": 30,
+      "cfg": 7.0,
+      "seed": 42001
+    },
+    {
+      "name": "scene_arena.png",
+      "checkpoint": "sd_xl_base_1.0.safetensors",
+      "prompt": "ancient Chinese cultivation sect training arena, stone pillars, mountain backdrop, dramatic golden hour lighting, cinematic wide shot, volumetric god rays, ultra detailed, 8k",
+      "negative": "text, watermark, people, blurry, low quality",
+      "width": 1216,
+      "height": 832,
+      "steps": 30,
+      "cfg": 7.0,
+      "seed": 42002
+    }
+  ],
+  "shots": [
+    {
+      "id": "s01",
+      "seconds": 9,
+      "seed": 31001,
+      "refs": ["assets/hero.png", "assets/scene_arena.png"],
+      "prompt": "a handsome young Chinese man with cold sharp eyes and a traditional topknot, lying on the ground of an ancient cultivation sect arena, a boot pressing on his back, he looks up with defiant eyes, a proud young man in white robes stands over him sneering, stone pillars and mountain vista, low angle shot, camera slowly pushing in, cinematic film still, vertical 9:16, dramatic side lighting, shallow depth of field, ultra realistic skin texture, film grain"
+    },
+    {
+      "id": "s02",
+      "seconds": 10,
+      "seed": 31002,
+      "refs": ["assets/hero.png"],
+      "prompt": "extreme close up of the same young Chinese man, head slightly lowered, a faint cold smirk on his lips, a brief flash of golden light flickers deep within his pupils, sweat and rain on his face, shallow depth of field, macro lens, dramatic chiaroscuro lighting, slow motion, cinematic film still, vertical 9:16, film grain"
+    },
+    {
+      "id": "s03",
+      "seconds": 10,
+      "seed": 31003,
+      "refs": ["assets/hero.png", "assets/scene_arena.png"],
+      "prompt": "the same young Chinese man standing up slowly, an explosion of golden divine light erupting from his body, shockwave blasting surrounding disciples off their feet, they kneel and shield their faces from the blinding radiance, floating debris, epic wide shot, fast camera push then hold, cinematic film still, vertical 9:16, volumetric god rays, film grain"
+    }
+  ],
+  "narration": {
+    "voice": "zh-CN-YunxiNeural",
+    "rate": "+5%",
+    "pitch": "+0Hz",
+    "bgm": "assets/bgm.wav",
+    "lines": [
+      { "id": "n01", "start": 0.6, "text": "青云宗演武场，他被一脚踩在地上，满场哄笑。" },
+      { "id": "n02", "start": 9.8, "text": "没人注意到，他眼底掠过一丝金光。" },
+      { "id": "n03", "start": 20.2, "text": "下一刻，万丈神光冲天而起。" }
+    ]
+  },
+  "subtitles": {
+    "font": "Microsoft YaHei",
+    "size": 34,
+    "margin_v": 64
+  }
+}
